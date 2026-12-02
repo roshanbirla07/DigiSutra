@@ -64,11 +64,32 @@ class AuthorizationIntegrationTests(unittest.TestCase):
             ("POST", "/v1/moderation/sellers/user::1/suspend/"),
             ("POST", "/v1/moderation/sellers/user::1/activate/"),
             ("POST", "/v1/moderation/sellers/user::1/payout-readiness/"),
+            ("POST", "/v1/users/session/refresh/"),
         ]
 
         for method, path in protected_routes:
             response = self.client.open(path, method=method)
             self.assertEqual(response.status_code, 401, f"{method} {path}")
+
+    def test_session_refresh_reissues_token_with_current_role(self):
+        approved_seller = SimpleNamespace(
+            uuid="user::1", username="maker", email="maker@example.com", first_name="Priya",
+            last_name="S", phone_number=None, user_type="seller", is_active=True,
+            created_on=None, modified_on=None,
+        )
+        with patch("utils.auth.verify_access_token", return_value=(approved_seller, {"role": "customer"})), \
+                patch("controllers.user.create_access_token", return_value="fresh-token") as issue:
+            response = self.client.post(
+                "/v1/users/session/refresh/",
+                json={"user_type": "admin"},
+                headers={"Authorization": "Bearer stale-customer-token"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(body["token"], "fresh-token")
+        self.assertEqual(body["user_type"], "seller")
+        issue.assert_called_once_with(approved_seller)
 
     def test_protected_collection_rejects_non_admin(self):
         customer = SimpleNamespace(user_type="customer")

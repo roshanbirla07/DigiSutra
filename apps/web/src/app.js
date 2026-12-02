@@ -199,7 +199,19 @@ export function createApp() {
         display(view.library({ session: state.session, purchases: await api.request(API_PATHS.purchases) }));
       } else if (current.name === ROUTES.becomeSeller && state.session.user_type === APP.roles.customer) {
         const result = await api.request(API_PATHS.sellerApplication);
-        display(view.sellerApplication({ session: state.session, application: result?.application || result }));
+        const application = result?.application || result;
+        if (application?.status === "approved") {
+          // Approval promoted the account on the server; pick up the new role without a sign-out.
+          const refreshed = await api.request(API_PATHS.sessionRefresh, { method: "POST" }).catch(() => null);
+          if (generation !== renderGeneration) return;
+          if (refreshed?.token && refreshed.user_type !== APP.roles.customer) {
+            setSession(refreshed);
+            toast("Your seller account is ready.");
+            navigate(ROUTES.seller, true, true);
+            return;
+          }
+        }
+        display(view.sellerApplication({ session: state.session, application }));
       } else if (current.name === ROUTES.adminSellerApplications && state.session.user_type === APP.roles.admin) {
         display(view.adminSellerApplications({
           session: state.session,

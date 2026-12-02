@@ -147,7 +147,7 @@ export function sellerApplication({ session, application }) {
   const upiEnabled = app.upi_onboarding_enabled === true;
   const upiSelected = app.payout_destination === "upi" && (upiEnabled || locked);
   const statusMessage = app.status === "withdrawn" ? "This application was withdrawn. Contact the marketplace operator for next steps."
-    : app.status === "approved" ? "Your application is approved. Sign out and sign in again to refresh seller access."
+    : app.status === "approved" ? "Your application is approved. Refresh this page to open your seller workspace."
       : "This application is under review. Refresh to check its status.";
   const input = (name, attributes = "") => `<input name="${name}" value="${escapeHtml(app[name] || "")}" ${attributes} />`;
 

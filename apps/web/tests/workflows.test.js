@@ -243,3 +243,33 @@ test("payment popup cannot be duplicated and server status restores a paid purch
     assert.equal(env.calls.filter((call) => call.path === "/v1/ledger/orders/").length, 1);
   } finally { env.close(); }
 });
+
+test("approved seller application refreshes the session without signing out", async () => {
+  const seller = { ...customer, token: "seller-token", user_type: "seller" };
+  const env = setup("/become-seller", customer, ({ path }) => {
+    if (path === "/v1/seller-applications/") return { application: { uuid: "app::1", status: "approved" } };
+    if (path === "/v1/users/session/refresh/") return seller;
+    if (path === "/v1/dashboard/summary/") return {};
+    if (path === "/v1/payouts/summary/") return {};
+    return [];
+  });
+  try {
+    await env.init;
+    await until(() => window.location.pathname === "/seller");
+    assert.ok(env.calls.some((call) => call.path === "/v1/users/session/refresh/" && call.method === "POST"));
+    assert.equal(JSON.parse(localStorage.getItem("digisutra_session")).user_type, "seller");
+  } finally { env.close(); }
+});
+
+test("failed session refresh still shows the approved application", async () => {
+  const env = setup("/become-seller", customer, ({ path }) => {
+    if (path === "/v1/seller-applications/") return { application: { uuid: "app::1", status: "approved" } };
+    if (path === "/v1/users/session/refresh/") return { status: 500, data: { error: "Unavailable" } };
+    return [];
+  });
+  try {
+    await env.init;
+    await until(() => env.root.textContent.includes("Your application is approved"));
+    assert.equal(window.location.pathname, "/become-seller");
+  } finally { env.close(); }
+});
