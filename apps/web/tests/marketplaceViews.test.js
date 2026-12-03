@@ -250,3 +250,12 @@ test("the payout step shows the platform fee as a worked example", async () => {
   const doc = new JSDOM(sellerApplication({ session: customer, application: { platform_fee_percent: "10" } })).window.document;
   assert.match(doc.querySelector("[data-fee-example]").textContent, /you earn ₹449.10/);
 });
+
+test("applicant product form saves a draft instead of publishing", async () => {
+  const { sellerProductNew } = await import("../src/views/marketplace.js");
+  const doc = new JSDOM(sellerProductNew({ session: customer, applicant: true })).window.document;
+  assert.ok(doc.querySelector("[data-product-form]").hasAttribute("data-applicant"));
+  assert.match(doc.querySelector('[data-product-form] button[type="submit"]').textContent, /Upload and save draft/);
+  const seller = new JSDOM(sellerProductNew({ session: { ...customer, user_type: "seller" } })).window.document;
+  assert.equal(seller.querySelector("[data-product-form]").hasAttribute("data-applicant"), false);
+});

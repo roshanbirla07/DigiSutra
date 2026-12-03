@@ -182,13 +182,26 @@ export function createApp() {
       return;
     }
     const sellerRoute = [ROUTES.seller, ROUTES.sellerProducts, ROUTES.sellerProductNew, ROUTES.sellerPayouts].includes(current.name);
-    if ((sellerRoute && !isSellerOrAdmin(state.session)) || (current.name === ROUTES.adminSellerApplications && state.session.user_type !== APP.roles.admin)) {
+    // Customers whose seller application is in review may build drafts; the API enforces the same rule.
+    const applicantRoute = [ROUTES.sellerProducts, ROUTES.sellerProductNew].includes(current.name) && state.session.user_type === APP.roles.customer;
+    if ((sellerRoute && !applicantRoute && !isSellerOrAdmin(state.session)) || (current.name === ROUTES.adminSellerApplications && state.session.user_type !== APP.roles.admin)) {
       document.title = "Access denied — DigiSutra";
       display(view.pageState({ session: state.session, title: "Access denied", message: "This account does not have permission to open this workspace." }));
       return;
     }
     display(view.pageState({ session: state.session, title: "Loading workspace", message: "Fetching the latest information…", loading: true }));
     try {
+      let applicant = false;
+      if (applicantRoute) {
+        const result = await api.request(API_PATHS.sellerApplication).catch(() => null);
+        if (generation !== renderGeneration) return;
+        applicant = view.APPLICANT_REVIEW_STATUSES.includes((result?.application || result)?.status);
+        if (!applicant) {
+          document.title = "Become a seller — DigiSutra";
+          display(view.pageState({ session: state.session, title: "Submit your seller application first", message: "Once it's submitted you can build product drafts while it's reviewed.", action: { href: ROUTES.becomeSeller, label: "Go to application" } }));
+          return;
+        }
+      }
       if (current.name === "checkout") {
         const product = await api.request(API_PATHS.product(current.uuid));
         const checkout = state.checkout?.productUuid === current.uuid ? state.checkout : null;
@@ -211,7 +224,9 @@ export function createApp() {
             return;
           }
         }
-        display(view.sellerApplication({ session: state.session, application }));
+        const products = view.APPLICANT_REVIEW_STATUSES.includes(application?.status) ? await api.request(API_PATHS.ownedProducts).catch(() => []) : [];
+        if (generation !== renderGeneration) return;
+        display(view.sellerApplication({ session: state.session, application, products }));
       } else if (current.name === ROUTES.adminSellerApplications && state.session.user_type === APP.roles.admin) {
         display(view.adminSellerApplications({
           session: state.session,
@@ -221,13 +236,13 @@ export function createApp() {
         const [metrics, readiness, products] = await Promise.all([api.request(API_PATHS.dashboard), api.request(API_PATHS.payoutSummary), api.request(API_PATHS.ownedProducts)]);
         const summary = { ...metrics, ...readiness };
         display(view.seller({ session: state.session, summary, products }));
-      } else if (current.name === ROUTES.sellerProducts && isSellerOrAdmin(state.session)) {
-        display(view.sellerProducts({ session: state.session, products: await api.request(API_PATHS.ownedProducts) }));
-      } else if (current.name === ROUTES.sellerProductNew && isSellerOrAdmin(state.session)) {
+      } else if (current.name === ROUTES.sellerProducts && (applicant || isSellerOrAdmin(state.session))) {
+        display(view.sellerProducts({ session: state.session, products: await api.request(API_PATHS.ownedProducts), applicant }));
+      } else if (current.name === ROUTES.sellerProductNew && (applicant || isSellerOrAdmin(state.session))) {
         const draftUuid = new URLSearchParams(window.location.search).get("draft");
         const product = draftUuid ? (await api.request(API_PATHS.ownedProducts)).find((item) => item.uuid === draftUuid && !item.is_public) : null;
         if (draftUuid && !product) throw new Error("This private draft is unavailable. Return to your products.");
-        display(view.sellerProductNew({ session: state.session, product }));
+        display(view.sellerProductNew({ session: state.session, product, applicant }));
       } else if (current.name === ROUTES.sellerPayouts && isSellerOrAdmin(state.session)) {
         display(view.sellerPayouts({ session: state.session, summary: await api.request(API_PATHS.payoutSummary) }));
       } else {
@@ -650,11 +665,12 @@ export function createApp() {
           stage.preview = previewImage;
         }
         if (active !== renderGeneration) return;
-        await api.request(API_PATHS.productPublish(product.uuid), { method: "POST" });
+        const applicantDraft = form.hasAttribute("data-applicant");
+        if (!applicantDraft) await api.request(API_PATHS.productPublish(product.uuid), { method: "POST" });
         state.productsLoaded = false;
         if (active !== renderGeneration) return;
         dirty = false;
-        toast(previewImage?.name ? "Product file and preview verified" : "Product created and file verified");
+        toast(applicantDraft ? "Draft saved. You can publish it once you're approved." : previewImage?.name ? "Product file and preview verified" : "Product created and file verified");
         navigate(ROUTES.sellerProducts, true, true);
       } catch (error) {
         if (form.isConnected) formError(form, `${error.message}${form.dataset.productUuid ? " Your product is saved. Check Products for its current status, or retry these upload steps." : ""}`);

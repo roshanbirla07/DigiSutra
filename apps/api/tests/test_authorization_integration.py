@@ -179,6 +179,44 @@ class AuthorizationIntegrationTests(unittest.TestCase):
         self.assertEqual(factory.call_args.args[0]["owner_uuid"], seller.uuid)
         self.assertNotEqual(factory.call_args.args[0]["owner_uuid"], "user::seller-b")
 
+    def test_customer_without_seller_application_cannot_build_products(self):
+        customer = SimpleNamespace(id=7, uuid="user::buyer", user_type="customer")
+        routes = [
+            ("POST", "/v1/products/"),
+            ("GET", "/v1/products/mine/"),
+            ("POST", "/v1/assets/upload-target/"),
+            ("POST", "/v1/products/product::1/preview-upload-target/"),
+        ]
+        with patch("utils.auth.verify_access_token", return_value=(customer, {})), \
+                patch("utils.seller.applicant_can_author_drafts", return_value=False):
+            for method, path in routes:
+                with self.subTest(path=path):
+                    response = self.client.open(path, method=method, json={}, headers={"Authorization": "Bearer customer-token"})
+                    self.assertEqual(response.status_code, 403)
+
+    def test_applicant_in_review_can_create_a_draft_for_themselves(self):
+        applicant = SimpleNamespace(id=7, uuid="user::applicant", user_type="customer")
+        serializer = MagicMock()
+        serializer.create.return_value = object()
+        with patch("utils.auth.verify_access_token", return_value=(applicant, {})), \
+                patch("utils.seller.applicant_can_author_drafts", return_value=True), \
+                patch("controllers.product.ProductSerializer", return_value=serializer) as factory, \
+                patch("controllers.product.serialize_product", return_value={"uuid": "product::1"}):
+            response = self.client.post(
+                "/v1/products/",
+                json={"owner_uuid": "user::someone-else", "title": "Example", "price": "100"},
+                headers={"Authorization": "Bearer applicant-token"},
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(factory.call_args.args[0]["owner_uuid"], applicant.uuid)
+
+    def test_applicant_in_review_still_cannot_publish(self):
+        applicant = SimpleNamespace(id=7, uuid="user::applicant", user_type="customer")
+        with patch("utils.auth.verify_access_token", return_value=(applicant, {})), \
+                patch("utils.seller.applicant_can_author_drafts", return_value=True):
+            response = self.client.post("/v1/products/product::1/publish/", headers={"Authorization": "Bearer applicant-token"})
+        self.assertEqual(response.status_code, 403)
+
     def test_download_log_passes_verified_claims_to_serializer(self):
         buyer = SimpleNamespace(uuid="user::buyer", user_type="customer")
         claims = {
