@@ -3,7 +3,7 @@ import json
 from flask import g, request, Response
 from flask.views import View
 from serializers.userSerializers import UserSerializer
-from utils.auth import require_auth
+from utils.auth import create_access_token, require_auth
 from utils.constants import USER_TYPE
 from utils.user import schema_validation
 
@@ -53,19 +53,7 @@ class Login(View):
             )
 
         return Response(
-            response=json.dumps({
-                'uuid': user.uuid,
-                'username': user.username,
-                'email': user.email,
-                'first_name': user.first_name,
-                'last_name': user.last_name,
-                'phone_number': user.phone_number,
-                'user_type': user.user_type,
-                'is_active': user.is_active,
-                'token': token,
-                'created_on': user.created_on.isoformat() if user.created_on else None,
-                'modified_on': user.modified_on.isoformat() if user.modified_on else None,
-            }),
+            response=json.dumps(session_payload(user, token)),
             status=200,
             mimetype='application/json'
         )
@@ -84,6 +72,30 @@ def serialize_user(user):
         'created_on': user.created_on.isoformat() if user.created_on else None,
         'modified_on': user.modified_on.isoformat() if user.modified_on else None,
     }
+
+
+def session_payload(user, token):
+    """The session the web client stores after login or a session refresh."""
+    return {**serialize_user(user), 'token': token}
+
+
+class SessionRefresh(View):
+    """Re-issue the caller's access token from their current account record.
+
+    Lets the web client pick up a role change (for example an approved seller
+    application) without signing out and back in. The role comes from the
+    database through require_auth, never from the request body.
+    """
+    methods = ['POST']
+
+    @require_auth()
+    def dispatch_request(self, *args, **kwargs):
+        user = g.user
+        return Response(
+            response=json.dumps(session_payload(user, create_access_token(user))),
+            status=200,
+            mimetype='application/json'
+        )
 
 
 class UserList(View):
