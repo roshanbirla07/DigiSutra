@@ -513,6 +513,11 @@ body:has(dialog[open]) { overflow: hidden; }
   font-size: 16px;
   font-weight: 700;
 }
+.seller-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
+.seller-steps li { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 4px solid var(--line); color: var(--ink-soft); font-size: 0.875rem; font-weight: 600; }
+.seller-steps li span { display: inline-grid; place-items: center; inline-size: 24px; block-size: 24px; border: 2px solid currentColor; border-radius: 999px; font-size: 0.75rem; }
+.seller-steps li[aria-current="step"] { border-top-color: var(--ink-strong); color: var(--ink-strong); }
+.fee-example { margin: 0 0 14px; }
 .seller-supporting-details { padding: 12px 0; border-block: 1px solid var(--line); }
 .seller-supporting-details summary { width: fit-content; padding: 6px 0; font-weight: 700; }
 .seller-supporting-details fieldset { padding: 12px 0 0; }

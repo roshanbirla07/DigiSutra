@@ -273,3 +273,30 @@ test("failed session refresh still shows the approved application", async () => 
     assert.equal(window.location.pathname, "/become-seller");
   } finally { env.close(); }
 });
+
+test("seller application saves each step and moves forward without losing input", async () => {
+  const env = setup("/become-seller", customer, ({ path, method }) => {
+    if (path === "/v1/seller-applications/" && method === "GET") return { application: { status: "draft" } };
+    if (path === "/v1/seller-applications/") return { status: "draft" };
+    return [];
+  });
+  try {
+    await env.init;
+    await until(() => env.root.querySelector("[data-seller-application-form]"));
+    const form = env.root.querySelector("[data-seller-application-form]");
+    form.querySelector("[data-seller-step-next]").click();
+    await tick();
+    assert.equal(form.dataset.step, "1");
+    assert.equal(env.calls.filter((call) => call.method === "POST").length, 0);
+    form.elements.store_name.value = "Maya Studio";
+    form.elements.category.value = "Templates";
+    form.querySelector("[data-seller-step-next]").click();
+    await until(() => form.dataset.step === "2");
+    const saved = JSON.parse(env.calls.find((call) => call.method === "POST").body);
+    assert.equal(saved.store_name, "Maya Studio");
+    assert.equal(form.querySelector('[data-seller-step="1"]').hidden, true);
+    form.querySelector("[data-seller-step-back]").click();
+    assert.equal(form.dataset.step, "1");
+    assert.equal(form.elements.store_name.value, "Maya Studio");
+  } finally { env.close(); }
+});

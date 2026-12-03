@@ -220,3 +220,33 @@ test("product details keep the full description and one purchase action", () => 
   assert.match(document.querySelector(".preview-caption").textContent, /no creator preview/);
   assert.equal(document.querySelector("script"), null);
 });
+
+test("editable seller applications are split into three resumable steps", async () => {
+  const { sellerApplicationStep } = await import("../src/views/marketplace.js");
+  assert.equal(sellerApplicationStep({}), 1);
+  assert.equal(sellerApplicationStep({ store_name: "Maya Studio", category: "Templates" }), 2);
+  assert.equal(sellerApplicationStep({ store_name: "Maya Studio", category: "Templates", legal_name: "Maya S", business_type: "individual", pan_number: "ABCPS1234K" }), 3);
+
+  const fresh = new JSDOM(sellerApplication({ session: customer, application: {} })).window.document;
+  const visible = [...fresh.querySelectorAll("[data-seller-step]")].filter((section) => !section.hidden).map((section) => section.dataset.sellerStep);
+  assert.deepEqual(visible, ["1"]);
+  assert.equal(fresh.querySelector('[aria-current="step"]').textContent.trim(), "1Store");
+  assert.equal(fresh.querySelector("[data-seller-step-back]").hidden, true);
+  assert.equal(fresh.querySelector('[data-seller-application-action="submit"]').hidden, true);
+
+  const resumed = new JSDOM(sellerApplication({ session: customer, application: { status: "draft", store_name: "Maya Studio", category: "Templates" } })).window.document;
+  assert.equal(resumed.querySelector("[data-seller-application-form]").dataset.step, "2");
+
+  const review = new JSDOM(sellerApplication({ session: customer, application: { status: "needs_information", store_name: "Maya Studio" } })).window.document;
+  assert.equal(review.querySelector(".seller-steps"), null);
+  assert.equal([...review.querySelectorAll("[data-seller-step]")].some((section) => section.hidden), false);
+});
+
+test("the payout step shows the platform fee as a worked example", async () => {
+  const { feeExample } = await import("../src/views/marketplace.js");
+  assert.equal(feeExample("10"), "If you sell a ₹499 product, DigiSutra keeps 10% (₹49.90) and you earn ₹449.10. Payment gateway charges may apply.");
+  assert.equal(feeExample(undefined), "");
+  assert.equal(feeExample("150"), "");
+  const doc = new JSDOM(sellerApplication({ session: customer, application: { platform_fee_percent: "10" } })).window.document;
+  assert.match(doc.querySelector("[data-fee-example]").textContent, /you earn ₹449.10/);
+});

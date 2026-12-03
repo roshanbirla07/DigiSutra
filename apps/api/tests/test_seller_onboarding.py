@@ -2,7 +2,7 @@ import os
 import sys
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 
@@ -145,6 +145,11 @@ if __name__ == "__main__":
     unittest.main()
 
 class SellerApplicationSummaryTests(unittest.TestCase):
+    @patch("serializers.sellerSerializers.PLATFORM_FEE_PERCENT", "10")
+    def test_application_exposes_platform_fee_for_the_payout_example(self):
+        payload = SellerApplicationSerializer.serialize_application(MagicMock())
+        self.assertEqual(payload["platform_fee_percent"], "10")
+
     def test_summary_omits_sensitive_kyc_and_bank_fields(self):
         from unittest.mock import MagicMock
         application = MagicMock()

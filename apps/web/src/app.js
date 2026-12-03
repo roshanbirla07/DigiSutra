@@ -271,7 +271,44 @@ export function createApp() {
     return data;
   }
 
+  function showSellerStep(form, step) {
+    if (!form.dataset.step) return;
+    form.dataset.step = String(step);
+    for (const section of form.querySelectorAll("[data-seller-step]")) section.hidden = section.dataset.sellerStep !== String(step);
+    for (const label of form.querySelectorAll("[data-seller-step-label]")) {
+      if (label.dataset.sellerStepLabel === String(step)) label.setAttribute("aria-current", "step");
+      else label.removeAttribute("aria-current");
+    }
+    const back = form.querySelector("[data-seller-step-back]"), next = form.querySelector("[data-seller-step-next]");
+    if (back) back.hidden = step === 1;
+    if (next) next.hidden = step === 3;
+    form.querySelector('[data-seller-application-action="submit"]').hidden = step !== 3;
+    form.querySelector(`[data-seller-step="${step}"] input:not([type=hidden]):not(:disabled), [data-seller-step="${step}"] select`)?.focus();
+  }
+
+  async function continueSellerApplication(form) {
+    const step = Number(form.dataset.step || 1);
+    const section = form.querySelector(`[data-seller-step="${step}"]`);
+    if (!section || !validateForm(section)) return;
+    const active = renderGeneration;
+    form.querySelector("[data-form-error]").textContent = "";
+    try {
+      await api.request(API_PATHS.sellerApplication, { method: "POST", body: JSON.stringify(sellerApplicationPayload(form)) });
+      if (active !== renderGeneration || !form.isConnected) return;
+      dirty = false;
+      showSellerStep(form, Math.min(step + 1, 3));
+    } catch (error) {
+      if (form.isConnected) formError(form, error.message);
+    }
+  }
+
   async function submitSellerApplication(form, submit) {
+    if (submit && form.dataset.step) {
+      // A required field on an earlier step is hidden; bring that step back before showing errors.
+      const missing = [...form.querySelectorAll("input, select, textarea")].find((field) => !field.disabled && field.willValidate && !field.validity.valid);
+      const owner = missing?.closest("[data-seller-step]");
+      if (owner && owner.hidden) showSellerStep(form, Number(owner.dataset.sellerStep));
+    }
     if (submit && !validateForm(form)) return;
     const active = renderGeneration;
     const errorNode = form.querySelector("[data-form-error]");
@@ -649,6 +686,13 @@ export function createApp() {
       output.classList.add("has-image");
     });
     reader.readAsDataURL(file);
+  });
+
+  root.addEventListener("click", (event) => {
+    const form = event.target.closest?.("[data-seller-application-form]");
+    if (!form) return;
+    if (event.target.closest("[data-seller-step-back]")) showSellerStep(form, Math.max(Number(form.dataset.step || 1) - 1, 1));
+    if (event.target.closest("[data-seller-step-next]")) void runOnce(form, () => continueSellerApplication(form));
   });
 
   root.addEventListener("submit", async (event) => {
