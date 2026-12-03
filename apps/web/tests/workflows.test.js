@@ -12,7 +12,7 @@ async function until(predicate) {
   for (let i = 0; i < 100; i++) { if (predicate()) return; await tick(); }
   assert.ok(predicate(), "Expected UI state was not reached");
 }
-function setup(path, session, respond = () => []) {
+function setup(path, session, respond = () => [], config = {}) {
   const dom = new JSDOM('<div id="toastHost"></div><div id="app"></div>', { url: `http://localhost:3000${path}` });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, localStorage: dom.window.localStorage, FormData: dom.window.FormData, FileReader: dom.window.FileReader, requestAnimationFrame: (callback) => callback() });
   window.scrollTo = () => {};
@@ -29,7 +29,8 @@ function setup(path, session, respond = () => []) {
     const data = typeof result?.status === "number" ? result.data : result;
     return { ok: status < 400, status, statusText: "Error", text: async () => JSON.stringify(data) };
   };
-  const app = createApp();
+  if (config.google) window.google = config.google;
+  const app = createApp({ googleClientId: config.googleClientId || "" });
   const init = app.init();
   const root = document.getElementById("app");
   return { dom, calls, init, root, close: () => dom.window.close() };
@@ -40,8 +41,7 @@ function submit(form, submitter = form.querySelector('button[type="submit"]')) {
 
 test("late catalog response cannot replace a newer sign-in route", async () => {
   let release;
-  const env = setup("/catalog", null, ({ path }) => path === "/v1/users/login/google/"
-    ? {} : new Promise((resolve) => { release = resolve; }));
+  const env = setup("/catalog", null, () => new Promise((resolve) => { release = resolve; }));
   try {
     env.root.querySelector('a[href="/auth"]').click();
     await until(() => env.root.querySelector("[data-auth-form]"));
@@ -245,45 +245,71 @@ test("payment popup cannot be duplicated and server status restores a paid purch
   } finally { env.close(); }
 });
 
-test("Google sign-in creates a session and preserves the return destination", async () => {
+function googleConfig(initialize) {
+  return { googleClientId: "google-client", google: { accounts: { id: {
+    initialize, renderButton: (container) => { container.textContent = "Continue with Google"; },
+  } } } };
+}
+
+test("Google sign-in preserves the destination without a configuration request", async () => {
   let options;
-  const env = setup("/auth?returnTo=%2Flibrary", null, ({ path, method }) => {
-    if (path === "/v1/users/login/google/") return method === "POST" ? customer : { client_id: "google-client" };
-    return [];
-  });
-  window.google = { accounts: { id: {
-    initialize: (value) => { options = value; },
-    renderButton: (container) => { container.textContent = "Continue with Google"; },
-  } } };
+  const env = setup("/auth?returnTo=%2Flibrary", null, ({ path }) =>
+    path === "/v1/users/login/google/" ? { ...customer, google_linked: true } : [],
+    googleConfig((value) => { options = value; }));
   try {
     await env.init;
-    await until(() => options);
+    assert.equal(env.calls.length, 0);
     assert.equal(options.client_id, "google-client");
     assert.match(env.root.querySelector("[data-google-login]").textContent, /Continue with Google/);
     await options.callback({ credential: "google-id-token" });
     await until(() => window.location.pathname === "/library");
     assert.equal(JSON.parse(localStorage.getItem("digisutra_session")).token, customer.token);
-    const call = env.calls.find((item) => item.path === "/v1/users/login/google/" && item.method === "POST");
+    const call = env.calls.find((item) => item.path === "/v1/users/login/google/");
+    assert.equal(call.method, "POST");
     assert.deepEqual(JSON.parse(call.body), { credential: "google-id-token" });
   } finally { env.close(); }
 });
 
-test("rejected Google login displays the error and retains the return destination", async () => {
+test("rejected Google login displays the error and retains the destination", async () => {
   let options;
-  const env = setup("/auth?returnTo=%2Flibrary", null, ({ path, method }) => {
-    if (path === "/v1/users/login/google/") return method === "POST"
-      ? { status: 401, data: { error: "Google email must be verified" } } : { client_id: "google-client" };
-    return [];
-  });
-  window.google = { accounts: { id: {
-    initialize: (value) => { options = value; }, renderButton: () => {},
-  } } };
+  const env = setup("/auth?returnTo=%2Flibrary", null,
+    () => ({ status: 401, data: { error: "Google email must be verified" } }),
+    googleConfig((value) => { options = value; }));
   try {
     await env.init;
-    await until(() => options);
     await options.callback({ credential: "invalid" });
     assert.equal(window.location.pathname + window.location.search, "/auth?returnTo=%2Flibrary");
     assert.match(env.root.querySelector("[data-form-error]").textContent, /must be verified/);
+    assert.equal(localStorage.getItem("digisutra_session"), null);
+  } finally { env.close(); }
+});
+
+test("linking Google keeps the signed-in account and its access token", async () => {
+  let options;
+  const env = setup("/settings", customer, () => ({ google_linked: true }),
+    googleConfig((value) => { options = value; }));
+  try {
+    await env.init;
+    await options.callback({ credential: "link-credential" });
+    await until(() => !env.root.querySelector("[data-google-login]"));
+    const session = JSON.parse(localStorage.getItem("digisutra_session"));
+    assert.equal(session.token, customer.token);
+    assert.equal(session.username, customer.username);
+    assert.equal(session.google_linked, true);
+    assert.equal(env.calls[0].path, "/v1/users/google/link/");
+    assert.equal(env.calls[0].method, "POST");
+  } finally { env.close(); }
+});
+
+test("stale Google callbacks cannot link or log in after navigation", async () => {
+  let options;
+  const env = setup("/auth", null, () => [], googleConfig((value) => { options = value; }));
+  try {
+    await env.init;
+    env.root.querySelector('a[href="/"]').click();
+    await until(() => window.location.pathname === "/");
+    await options.callback({ credential: "stale" });
+    assert.equal(env.calls.filter((call) => call.method === "POST").length, 0);
     assert.equal(localStorage.getItem("digisutra_session"), null);
   } finally { env.close(); }
 });

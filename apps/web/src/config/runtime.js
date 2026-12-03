@@ -7,6 +7,7 @@ function browserDefaultApiUrl() {
 }
 
 export const runtimeConfig = Object.freeze({
+  googleClientId: globalThis.window?.DIGISUTRA_CONFIG?.googleClientId || "",
   apiBaseUrl: globalThis.window?.DIGISUTRA_CONFIG?.apiBaseUrl
     || readPreference(APP.storageKeys.apiBaseUrl)
     || browserDefaultApiUrl(),

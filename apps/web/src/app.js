@@ -6,7 +6,7 @@ import * as view from "./views/marketplace.js";
 import { askDialog, runOnce, validateForm, formError, safeReturnPath } from "./services/ui.js";
 import { runtimeConfig } from "./config/runtime.js";
 
-export function createApp() {
+export function createApp({ googleClientId = runtimeConfig.googleClientId } = {}) {
   let renderGeneration = 0;
   let productLoadGeneration = 0;
   let dirty = false;
@@ -144,7 +144,7 @@ export function createApp() {
       return;
     }
     if (current.name === ROUTES.auth) {
-      display(view.auth({ mode: new URLSearchParams(window.location.search).get("mode") === "signup" ? "signup" : "login" }));
+      display(view.auth({ googleEnabled: Boolean(googleClientId), mode: new URLSearchParams(window.location.search).get("mode") === "signup" ? "signup" : "login" }));
       void renderGoogleLogin(generation);
       return;
     }
@@ -196,7 +196,8 @@ export function createApp() {
         const checkout = state.checkout?.productUuid === current.uuid ? state.checkout : null;
         display(view.checkout({ session: state.session, product, checkout }));
       } else if (current.name === ROUTES.settings) {
-        display(view.settings({ session: state.session }));
+        display(view.settings({ session: state.session, googleEnabled: Boolean(googleClientId) }));
+        if (!state.session.google_linked) void renderGoogleLogin(generation, true);
       } else if (current.name === ROUTES.library) {
         display(view.library({ session: state.session, purchases: await api.request(API_PATHS.purchases) }));
       } else if (current.name === ROUTES.becomeSeller && state.session.user_type === APP.roles.customer) {
@@ -227,13 +228,13 @@ export function createApp() {
       display(view.pageState({ session: state.session, title: error.status === 403 ? "Access denied" : "Could not load this workspace", message: error.message, retry: error.status !== 403 }));
     }
   }
-  async function renderGoogleLogin(generation) {
+  async function renderGoogleLogin(generation, linking = false) {
+    if (!googleClientId) return;
     const container = root.querySelector("[data-google-login]");
     const form = root.querySelector("[data-auth-form]");
+    const errorNode = root.querySelector("[data-google-error]");
     const returnTo = safeReturnPath(new URLSearchParams(window.location.search).get("returnTo"), window.location.origin);
     try {
-      const { client_id: clientId } = await api.request(API_PATHS.googleLogin);
-      if (!clientId || generation !== renderGeneration) return;
       if (!window.google?.accounts?.id) {
         googleScript ||= new Promise((resolve, reject) => {
           const script = document.createElement("script");
@@ -247,25 +248,37 @@ export function createApp() {
       }
       if (generation !== renderGeneration) return;
       window.google.accounts.id.initialize({
-        client_id: clientId,
+        client_id: googleClientId,
         callback: async ({ credential }) => {
           if (generation !== renderGeneration) return;
           try {
-            const session = await api.request(API_PATHS.googleLogin, {
+            const session = await api.request(linking ? API_PATHS.googleLink : API_PATHS.googleLogin, {
               method: "POST", body: JSON.stringify({ credential }),
             });
             if (generation !== renderGeneration) return;
+            if (linking) {
+              setSession({ ...state.session, ...session });
+              void render();
+              toast("Google account linked");
+              return;
+            }
             setSession(session);
             dirty = false;
             navigate(returnTo || (session.user_type === APP.roles.customer ? ROUTES.settings : ROUTES.seller), true, true);
           } catch (error) {
-            if (form.isConnected) formError(form, error.message);
+            if (generation === renderGeneration) {
+              if (linking) errorNode.textContent = error.message;
+              else if (form.isConnected) formError(form, error.message);
+            }
           }
         },
       });
       window.google.accounts.id.renderButton(container, { theme: "outline", size: "large", text: "continue_with" });
     } catch (error) {
-      if (generation === renderGeneration) formError(form, error.message);
+      if (generation === renderGeneration) {
+        if (linking) errorNode.textContent = error.message;
+        else formError(form, error.message);
+      }
     }
   }
 

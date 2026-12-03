@@ -4,7 +4,7 @@ from flask import g, request, Response, jsonify
 from flask.views import View
 from serializers.userSerializers import UserSerializer
 from utils.auth import AuthError, create_access_token, require_auth
-from utils.google_auth import google_client_id, google_user, verify_google_token
+from utils.google_auth import google_client_id, google_user, link_google, verify_google_token
 from utils.constants import USER_TYPE
 from utils.user import schema_validation
 
@@ -53,23 +53,7 @@ class Login(View):
                 mimetype="application/json"
             )
 
-        return Response(
-            response=json.dumps({
-                'uuid': user.uuid,
-                'username': user.username,
-                'email': user.email,
-                'first_name': user.first_name,
-                'last_name': user.last_name,
-                'phone_number': user.phone_number,
-                'user_type': user.user_type,
-                'is_active': user.is_active,
-                'token': token,
-                'created_on': user.created_on.isoformat() if user.created_on else None,
-                'modified_on': user.modified_on.isoformat() if user.modified_on else None,
-            }),
-            status=200,
-            mimetype='application/json'
-        )
+        return jsonify({**serialize_user(user), 'token': token})
 
 
 def serialize_user(user):
@@ -82,23 +66,22 @@ def serialize_user(user):
         'phone_number': user.phone_number,
         'user_type': user.user_type,
         'is_active': user.is_active,
+        'google_linked': bool(user.google_sub),
         'created_on': user.created_on.isoformat() if user.created_on else None,
         'modified_on': user.modified_on.isoformat() if user.modified_on else None,
     }
 
 
 class GoogleLogin(View):
-    methods = ['GET', 'POST']
+    methods = ['POST']
 
     def dispatch_request(self):
         client_id = google_client_id()
-        if request.method == 'GET':
-            return jsonify({'client_id': client_id})
         if not client_id:
             return jsonify({'error': 'Google sign-in is not configured'}), 503
         data = request.get_json(silent=True)
         credential = data.get('credential') if isinstance(data, dict) else None
-        if not isinstance(credential, str) or not credential:
+        if not isinstance(credential, str) or not credential or len(credential) > 8192:
             return jsonify({'error': 'Google credential is required'}), 400
         try:
             user = google_user(verify_google_token(credential))
@@ -106,6 +89,22 @@ class GoogleLogin(View):
         except AuthError as exc:
             return jsonify({'error': exc.description}), 401
         return jsonify({**serialize_user(user), 'token': token})
+
+
+class GoogleLink(View):
+    methods = ['POST']
+
+    @require_auth()
+    def dispatch_request(self):
+        data = request.get_json(silent=True)
+        credential = data.get('credential') if isinstance(data, dict) else None
+        if not google_client_id():
+            return jsonify({'error': 'Google sign-in is not configured'}), 503
+        try:
+            user = link_google(g.user, verify_google_token(credential))
+        except AuthError as exc:
+            return jsonify({'error': exc.description}), 400
+        return jsonify({'google_linked': bool(user.google_sub)})
 
 
 class UserList(View):

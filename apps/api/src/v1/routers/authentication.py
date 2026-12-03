@@ -1,4 +1,4 @@
-from controllers.user import SignUp, Login, GoogleLogin, UserList
+from controllers.user import SignUp, Login, GoogleLogin, GoogleLink, UserList
 from v1.routers.products import ProductRoutes
 from v1.routers.assets import AssetRoutes
 from v1.routers.ledger import LedgerRoutes
@@ -28,7 +28,10 @@ class AuthenticationRoutes(object):
                         )
         v1.add_url_rule('users/login/google/',
                         view_func=GoogleLogin.as_view('google_login'),
-                        methods=['GET', 'POST'])
+                        methods=['POST'])
+        v1.add_url_rule('users/google/link/',
+                        view_func=GoogleLink.as_view('google_link'),
+                        methods=['POST'])
         ProductRoutes.router()
         AssetRoutes.router()
         LedgerRoutes.router()
