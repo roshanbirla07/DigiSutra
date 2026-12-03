@@ -6,7 +6,7 @@ from flask import g
 from werkzeug.exceptions import HTTPException
 
 from configuration.db_routing import db, session_rollback
-from configuration.variables import ENABLE_SELLER_UPI_ONBOARDING
+from configuration.variables import ENABLE_SELLER_UPI_ONBOARDING, PLATFORM_FEE_PERCENT
 from models.seller import SellerApplication, SellerProfile
 from utils.constants import USER_TYPE
 
@@ -106,6 +106,7 @@ class SellerApplicationSerializer(object):
             "payout_destination": application.payout_destination,
             "upi_id": application.upi_id,
             "upi_onboarding_enabled": cls.upi_onboarding_enabled(),
+            "platform_fee_percent": str(PLATFORM_FEE_PERCENT),
             "bank_account_holder_name": application.bank_account_holder_name,
             "bank_account_last4": application.bank_account_last4,
             "bank_ifsc": application.bank_ifsc,

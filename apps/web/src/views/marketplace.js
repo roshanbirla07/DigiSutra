@@ -138,6 +138,24 @@ export function settings({ session }) {
   return `${header(session)}<main class="page workspace-page account-page"><div class="workspace-heading compact"><div><span class="eyebrow">Account settings</span><h1>${escapeHtml(session.first_name || session.username || "Account")}</h1><p>Manage your profile, purchases, and seller access.</p></div><button class="button button-danger" type="button" data-logout>Log out</button></div><section class="account-grid"><aside class="account-nav"><a class="active" href="${ROUTES.settings}" data-link>Profile</a><a href="${ROUTES.library}" data-link>Purchases</a>${statefulSeller(session) ? `<a href="${ROUTES.seller}" data-link>Seller workspace</a>` : `<a href="${ROUTES.becomeSeller}" data-link>Seller access</a>`}</aside><div class="account-content"><div class="panel-card profile-card"><div class="profile-identity">${renderAvatar(session, "profile-avatar")}<div><span class="eyebrow">Profile information</span><h2>${escapeHtml(`${session.first_name || ""} ${session.last_name || ""}`.trim() || session.username)}</h2><p>${escapeHtml(session.email || session.username || "")}</p></div></div><span class="status status-ready">Account active</span></div><div class="account-cards"><div class="panel-card"><span class="card-icon">▣</span><h3>Your library</h3><p>Open purchased products and check delivery status.</p><a class="button button-secondary" href="${ROUTES.library}" data-link>View purchases <span>→</span></a></div><div class="panel-card accent-card"><span class="card-icon">◇</span><h3>${session.user_type === APP.roles.customer ? "Become a seller" : "Creator workspace"}</h3><p>${session.user_type === APP.roles.customer ? "Apply to publish products and manage payouts." : "Manage products, earnings, and payouts."}</p><a class="button button-primary" href="${session.user_type === APP.roles.customer ? ROUTES.becomeSeller : ROUTES.seller}" data-link>${session.user_type === APP.roles.customer ? "Get seller access" : "Open workspace"} <span>→</span></a></div>${adminCard}</div></div></section></main>${footer()}`;
 }
 
+export const SELLER_STEPS = ["Store", "Identity", "Payouts"];
+
+// Resume at the first step that still has a required field missing.
+export function sellerApplicationStep(app = {}) {
+  const filled = (...fields) => fields.every((field) => String(app[field] || "").trim());
+  if (!filled("store_name", "category")) return 1;
+  if (!filled("legal_name", "business_type", "pan_number")) return 2;
+  return 3;
+}
+
+export function feeExample(percent, price = 499) {
+  const rate = Number(percent);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) return "";
+  const fee = Math.round(price * rate) / 100;
+  const money = (value) => `₹${value.toFixed(2)}`;
+  return `If you sell a ₹${price} product, DigiSutra keeps ${rate}% (${money(fee)}) and you earn ${money(price - fee)}. Payment gateway charges may apply.`;
+}
+
 export function sellerApplication({ session, application }) {
   const app = application || {};
   const locked = Boolean(app.status) && !["draft", "needs_information", "kyc_failed", "rejected"].includes(app.status);
@@ -150,18 +168,26 @@ export function sellerApplication({ session, application }) {
     : app.status === "approved" ? "Your application is approved. Refresh this page to open your seller workspace."
       : "This application is under review. Refresh to check its status.";
   const input = (name, attributes = "") => `<input name="${name}" value="${escapeHtml(app[name] || "")}" ${attributes} />`;
+  // Editable applications are shown as three short steps; review states show everything at once.
+  const wizard = !locked && !followUp;
+  const step = wizard ? sellerApplicationStep(app) : 0;
+  const stepAttr = (n) => `data-seller-step="${n}" ${wizard && step !== n ? "hidden" : ""}`;
+  const fee = feeExample(app.platform_fee_percent);
 
   return `${header(session)}
     <main class="page workspace-page onboarding-page">
       <div class="workspace-heading compact">
-        <div><h1>Become a seller</h1><p>Set up your store and submit your identity and payout details for review.</p></div>
+        <div><h1>Become a seller</h1><p>Three short steps, about two minutes. Your progress is saved after each one.</p></div>
         ${app.status ? `<div class="status-stack"><span class="status status-${escapeHtml(app.status)}">${escapeHtml(statusLabel(app.status))}</span><span class="status status-${escapeHtml(app.kyc_status || "not_started")}">KYC ${escapeHtml(statusLabel(app.kyc_status || "not_started"))}</span></div>` : ""}
       </div>
       <div class="panel-card form-panel">
         ${reviewNote ? `<p class="info-note"><strong>Reviewer note</strong><br />${escapeHtml(reviewNote)}</p>` : ""}
         ${locked ? `<p class="locked-note">${statusMessage}</p>` : ""}
-        <form novalidate data-seller-application-form>
-          <fieldset class="seller-application-section" ${locked ? "disabled" : ""}>
+        <form novalidate data-seller-application-form ${wizard ? `data-step="${step}"` : ""}>
+          ${wizard ? `<ol class="seller-steps" aria-label="Application progress">
+            ${SELLER_STEPS.map((label, index) => `<li data-seller-step-label="${index + 1}" ${index + 1 === step ? 'aria-current="step"' : ""}><span>${index + 1}</span>${label}</li>`).join("")}
+          </ol>` : ""}
+          <fieldset class="seller-application-section" ${stepAttr(1)} ${locked ? "disabled" : ""}>
             <legend>Store details</legend>
             <div class="form-row">
               <label>Store name${input("store_name", 'maxlength="120" required')}</label>
@@ -170,8 +196,9 @@ export function sellerApplication({ session, application }) {
             <label>Store description (optional)<textarea class="resize-none" name="store_description" rows="2" maxlength="5000">${escapeHtml(app.store_description || "")}</textarea></label>
           </fieldset>
 
-          <fieldset class="seller-application-section" ${locked ? "disabled" : ""}>
+          <fieldset class="seller-application-section" ${stepAttr(2)} ${locked ? "disabled" : ""}>
             <legend>Legal identity</legend>
+            ${wizard ? `<p class="form-note">Indian law needs this to pay you. It stays private and is only seen by reviewers.</p>` : ""}
             <div class="form-row">
               <label>Legal name${input("legal_name", "required")}</label>
               <label>Business type<select name="business_type" required>
@@ -181,6 +208,7 @@ export function sellerApplication({ session, application }) {
             <label>PAN${input("pan_number", 'maxlength="10" autocapitalize="characters" spellcheck="false" required')}</label>
           </fieldset>
 
+          <div ${stepAttr(3)}>
           <fieldset class="seller-application-section" ${locked ? "disabled" : ""}>
             <legend>Payout destination</legend>
             ${upiEnabled ? `<div class="payout-options" role="group" aria-label="Payout method">
@@ -200,6 +228,7 @@ export function sellerApplication({ session, application }) {
               <p class="form-note">Use a UPI ID registered to the person or business listed above. A reviewer checks the account holder before approval.</p>
             </div>` : ""}
           </fieldset>
+          ${fee ? `<p class="info-note fee-example" data-fee-example>${fee}</p>` : ""}
 
           ${followUp || supportingFields.some((field) => app[field]) ? `<details class="seller-supporting-details" ${followUp ? "open" : ""}>
             <summary>Supporting details</summary>
@@ -227,10 +256,13 @@ export function sellerApplication({ session, application }) {
           </details>` : ""}
 
           <label class="check-row"><input type="checkbox" name="terms_accepted" required ${app.terms_accepted ? "checked" : ""} ${locked ? "disabled" : ""} /> I accept the seller terms</label>
+          </div>
           <p class="form-error" data-form-error></p>
           ${locked ? "" : `<div class="form-actions">
+            ${wizard ? `<button class="button button-secondary" type="button" data-seller-step-back ${step === 1 ? "hidden" : ""}>Back</button>` : ""}
             <button class="button button-secondary" type="submit" formnovalidate data-seller-application-action="draft">Save draft</button>
-            <button class="button button-primary" type="submit" data-seller-application-action="submit">Submit for review</button>
+            ${wizard ? `<button class="button button-primary" type="button" data-seller-step-next ${step === 3 ? "hidden" : ""}>Continue</button>` : ""}
+            <button class="button button-primary" type="submit" data-seller-application-action="submit" ${wizard && step !== 3 ? "hidden" : ""}>Submit for review</button>
           </div>`}
         </form>
         ${app.uuid && (locked || followUp) ? `<div class="form-actions seller-status-actions">
