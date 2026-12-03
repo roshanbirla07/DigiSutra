@@ -300,3 +300,46 @@ test("seller application saves each step and moves forward without losing input"
     assert.equal(form.elements.store_name.value, "Maya Studio");
   } finally { env.close(); }
 });
+
+test("an applicant in review can open Products and build drafts", async () => {
+  const env = setup("/seller/products", customer, ({ path }) => {
+    if (path === "/v1/seller-applications/") return { application: { status: "kyc_pending" } };
+    if (path === "/v1/products/mine/") return [{ uuid: "product::1", title: "Freelancer OS", price: "499", currency: "INR", is_public: false, is_active: false }];
+    return [];
+  });
+  try {
+    await env.init;
+    await until(() => env.root.textContent.includes("Freelancer OS"));
+    assert.match(env.root.textContent, /Publishing unlocks when you're approved/);
+    assert.ok(env.root.querySelector(`.workspace-sidebar a[href="/become-seller"]`));
+    assert.equal(env.root.querySelector(`.workspace-sidebar a[href="/seller/payouts"]`), null);
+  } finally { env.close(); }
+});
+
+test("a customer without a submitted application is sent to the application", async () => {
+  const env = setup("/seller/products/new", customer, ({ path }) => {
+    if (path === "/v1/seller-applications/") return { application: { status: "draft" } };
+    return [];
+  });
+  try {
+    await env.init;
+    await until(() => env.root.textContent.includes("Submit your seller application first"));
+    assert.ok(env.root.querySelector('a[href="/become-seller"]'));
+    assert.ok(!env.calls.some((call) => call.path === "/v1/products/mine/"));
+  } finally { env.close(); }
+});
+
+test("the in-review application page shows a checklist driven by drafts", async () => {
+  const env = setup("/become-seller", customer, ({ path }) => {
+    if (path === "/v1/seller-applications/") return { application: { status: "kyc_in_review", store_name: "Maya Studio" } };
+    if (path === "/v1/products/mine/") return [{ uuid: "product::1", title: "Toolkit", is_public: false }];
+    return [];
+  });
+  try {
+    await env.init;
+    await until(() => env.root.querySelector(".applicant-checklist"));
+    const done = [...env.root.querySelectorAll(".applicant-checklist li.is-done strong")].map((node) => node.textContent);
+    assert.deepEqual(done, ["Submit your application", "Create your first product"]);
+    assert.match(env.root.querySelector(".review-banner").textContent, /in review/);
+  } finally { env.close(); }
+});

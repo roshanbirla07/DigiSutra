@@ -7,6 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from serializers.assetSerializers import AssetSerializer
 from utils.auth import require_auth, verify_delivery_token
+from utils.seller import require_draft_author
 from utils.user import schema_validation
 from utils.seller import require_operational_seller
 
@@ -14,7 +15,8 @@ from utils.seller import require_operational_seller
 class AssetUploadTarget(View):
     methods = ["POST"]
 
-    @require_auth(roles=["seller", "admin"], methods=["POST"])
+    @require_auth(roles=["seller", "admin", "customer"], methods=["POST"])
+    @require_draft_author(methods=["POST"])
     @schema_validation("ProductAssetCreate", methods=["POST"])
     def dispatch_request(self, *args, **kwargs):
         payload = request.get_json(silent=True) or {}
@@ -99,7 +101,8 @@ class AssetDownloadAuthorize(View):
 class AssetUploadComplete(View):
     methods = ["POST"]
 
-    @require_auth(roles=["seller", "admin"], methods=["POST"])
+    @require_auth(roles=["seller", "admin", "customer"], methods=["POST"])
+    @require_draft_author(methods=["POST"])
     @schema_validation("ProductAssetComplete", methods=["POST"])
     def dispatch_request(self, asset_uuid, *args, **kwargs):
         payload = request.get_json(silent=True) or {}

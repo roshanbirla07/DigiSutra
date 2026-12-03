@@ -8,7 +8,7 @@ from utils.auth import require_auth
 from models.product import Product
 from serializers.productSerializers import ProductSerializer
 from utils.user import schema_validation
-from utils.seller import require_operational_seller
+from utils.seller import require_draft_author, require_operational_seller
 
 
 def serialize_product(product):
@@ -42,7 +42,8 @@ def serialize_product(product):
 class ProductCollection(View):
     methods = ["GET", "POST"]
 
-    @require_auth(roles=["seller", "admin"], methods=["POST"])
+    @require_auth(roles=["seller", "admin", "customer"], methods=["POST"])
+    @require_draft_author(methods=["POST"])
     @schema_validation("ProductCreate", methods=["POST"])
     def dispatch_request(self, *args, **kwargs):
         if request.method == "POST":
@@ -81,7 +82,8 @@ class ProductCollection(View):
 class OwnedProductCollection(View):
     methods = ["GET"]
 
-    @require_auth(roles=["seller", "admin"], methods=["GET"])
+    @require_auth(roles=["seller", "admin", "customer"], methods=["GET"])
+    @require_draft_author(methods=["GET"])
     def dispatch_request(self, *args, **kwargs):
         serializer = ProductSerializer()
         user = getattr(g, "user", None)
@@ -145,7 +147,8 @@ class ProductDetail(View):
 class ProductPreviewUploadTarget(View):
     methods = ["POST"]
 
-    @require_auth(roles=["seller", "admin"], methods=["POST"])
+    @require_auth(roles=["seller", "admin", "customer"], methods=["POST"])
+    @require_draft_author(methods=["POST"])
     @schema_validation("ProductPreviewUpload", methods=["POST"])
     def dispatch_request(self, product_uuid, *args, **kwargs):
         serializer = ProductSerializer()
@@ -170,7 +173,8 @@ class ProductPreviewUploadTarget(View):
 class ProductPreviewUploadComplete(View):
     methods = ["POST"]
 
-    @require_auth(roles=["seller", "admin"], methods=["POST"])
+    @require_auth(roles=["seller", "admin", "customer"], methods=["POST"])
+    @require_draft_author(methods=["POST"])
     @schema_validation("ProductPreviewComplete", methods=["POST"])
     def dispatch_request(self, product_uuid, *args, **kwargs):
         serializer = ProductSerializer()

@@ -9,6 +9,7 @@ from configuration.db_routing import db, session_rollback
 from models.product import Product, ProductAsset
 from models.seller import SellerProfile
 from models.user import User
+from utils.seller import can_author_drafts
 from services.s3_asset_gateway import S3AssetGateway, S3AssetGatewayError
 from utils.constants import USER_TYPE
 
@@ -76,6 +77,16 @@ class ProductSerializer(object):
                 raise ProductInputError("Seller KYC and fund account validation are required before publishing products")
         return owner
 
+    def validate_draft_owner(self, validated_data, publish_error):
+        """Owners who can't publish yet may still create private drafts:
+        sellers awaiting KYC and customers whose seller application is in review."""
+        owner = User.query.filter_by(uuid=validated_data.get("owner_uuid")).first()
+        if not owner or not can_author_drafts(owner):
+            raise publish_error
+        if owner.is_active and str(owner.is_active).lower() in ("false", "0", "inactive"):
+            raise ProductInputError("Inactive users cannot own products")
+        return owner
+
     def prepare_create_data(self, validated_data):
         title = str(validated_data.get("title", "")).strip()
         price = validated_data.get("price")
@@ -85,7 +96,12 @@ class ProductSerializer(object):
         if price is None:
             raise ProductInputError("price is required")
 
-        owner = self.validate_owner(validated_data)
+        try:
+            owner = self.validate_owner(validated_data)
+            publishable = True
+        except ProductInputError as publish_error:
+            owner = self.validate_draft_owner(validated_data, publish_error)
+            publishable = False
 
         validated_data["uuid"] = f"product::{uuid.uuid4()}"
         validated_data["title"] = title
@@ -106,6 +122,10 @@ class ProductSerializer(object):
         validated_data["image_is_primary"] = self._normalize_optional_bool(validated_data.get("image_is_primary"), True)
         validated_data["is_active"] = self._normalize_optional_bool(validated_data.get("is_active"), True)
         validated_data["is_public"] = self._normalize_optional_bool(validated_data.get("is_public"), True)
+        if not publishable:
+            # Publishing still goes through publish(), which re-checks role and KYC.
+            validated_data["is_active"] = False
+            validated_data["is_public"] = False
         validated_data["owner_id"] = owner.id
         validated_data.pop("owner_uuid", None)
         return validated_data

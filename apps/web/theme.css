@@ -513,6 +513,15 @@ body:has(dialog[open]) { overflow: hidden; }
   font-size: 16px;
   font-weight: 700;
 }
+.review-banner { margin: 0 0 14px; padding: 14px 16px; border: 2px solid var(--ink-strong); border-radius: 4px; background: #fff098; }
+.review-banner p { margin: 4px 0 0; }
+.applicant-checklist { display: grid; margin: 0 0 18px; padding: 0; border: 2px solid var(--ink-strong); border-radius: 4px; background: var(--surface); list-style: none; }
+.applicant-checklist li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-top: 1px solid var(--line); }
+.applicant-checklist li:first-child { border-top: 0; }
+.applicant-checklist li > span[aria-hidden] { display: inline-grid; place-items: center; flex-shrink: 0; inline-size: 26px; block-size: 26px; border: 2px solid var(--ink-strong); border-radius: 999px; font-weight: 700; }
+.applicant-checklist li.is-done > span[aria-hidden] { background: #c6f8d1; }
+.applicant-checklist li.is-done strong { color: var(--ink-soft); text-decoration: line-through; }
+.applicant-checklist small { display: block; margin-top: 2px; color: var(--ink-soft); }
 .seller-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
 .seller-steps li { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 4px solid var(--line); color: var(--ink-soft); font-size: 0.875rem; font-weight: 600; }
 .seller-steps li span { display: inline-grid; place-items: center; inline-size: 24px; block-size: 24px; border: 2px solid currentColor; border-radius: 999px; font-size: 0.75rem; }
