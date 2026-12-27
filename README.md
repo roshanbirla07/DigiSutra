@@ -462,4 +462,4 @@ Keep pull requests small enough to review and roll back safely.
 
 ## 📄 License
 
-Add the project license here when finalized.
+DigiSutra is released under the [MIT License](LICENSE).
